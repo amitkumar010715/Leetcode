@@ -1,240 +1,171 @@
-Let's break down the solution step by step:
+Let's break down the problem as requested:
 
 ---
 
-### 1. **Summary**
+## 1. **Summary**
 
-Given a list of items where each item has a `factor` and a `price`, and a total budget, you can buy any number of each item (unlimited quantity per type). For each purchased copy of item `i`, you may get (at most once per (i,j)) a free copy of another item `j` **if** `i != j` and `factor[i]` divides `factor[j]`.  
-Your goal: **Maximize the total number of item copies (purchased + free), staying within your budget.**
-
----
-
-### 2. **Constraints & Edge Cases**
-
-**Constraints:**
-- Up to 100,000 items – O(N log N) solutions are highly preferable.
-- Prices can be up to 1e9; budget up to 1e9.
-
-**Edge Cases:**
-- Multiple items can have the same factor or price.
-- Items with no divisors may not be able to give free copies.
-- All items too expensive for any purchase.
-- Only one item (so `i != j` never holds for free copy rules).
+Given a social network of `n` people, some direct/indirect pairs of people are restricted from being in the same friend-group. We are to repeatedly process friend requests, accepting a request if merging the groups of two people **does not indirectly make any restricted pair members of the same group**. After each request, output whether it was successful.
 
 ---
 
-### 3. **Optimal Algorithm**
+## 2. **Constraints & Edge Cases**
 
-#### **Observations:**
-- You *select* how many of each item to buy.
-- For each copy of `i`, and for each compatible `j`, you get one free copy, but only once per (i,j) pair regardless of how many you buy.
-- Therefore, **number of free copies from item i = number of items j != i where factor[i] divides factor[j]** (for each purchased copy).
-- Best *purchased* value per money = maximize `copies bought + free copies via purchases`.
-
-#### **Step-by-step Plan**
-
-1. **Preprocessing:**
-   - For each item, precompute the number of items `j` (`j != i`) such that `factor[i]` divides `factor[j]`. Let's call it `divcnt[i]`.
-   - For each item, total value for buying one copy is `1 + divcnt[i]`.
-
-2. **Calculate "efficiency":**
-   - Each purchased copy of item `i` gives `1 + divcnt[i]` total copies.
-   - So, define efficiency of item `i` = `(1 + divcnt[i]) / price[i]`.
-
-3. **Strategy:**
-   - Sort all items by *decreasing* efficiency.
-   - Greedily buy as many copies as possible of the most efficient item, then the next, and so on, until budget runs out.
-
-4. **Implementation details:**
-   - For divisor counts:
-     - For each factor value f that appears, record all item indices whose factor equals f.
-     - For each item with factor[i] = f_i:
-         - For all multiples m of f_i, count how many items have factor == m (excluding self if needed).
-     - This can be efficiently done using a count of items per factor (like a modified sieve).
-   - Greedy selection is straightforward after this.
+- Up to `n=1000` people, up to `1000` restrictions and up to `1000` requests.
+- Initial state: everyone is in their own group.
+- Restrictions can be between any two people. After some merges, we need to ensure no set contains a restricted pair.
+- If two people are **already in the same group**, the friendship request is always successful (per problem note).
+- Need to handle edge cases where:
+    - Direct request is between restricted pair.
+    - Previously merged friend groups make a restriction relevant *later*.
+    - No restrictions at all (can accept all requests).
 
 ---
 
-### 4. **C++ Solution**
+## 3. **Optimal Algorithm**
+
+### Union Find (Disjoint Set Union / DSU):
+
+We'll model friend-groups as connected components using a DSU.
+
+#### For each request:
+1. **Find parents** (leaders) of the two people: `pu = find(u)`, `pv = find(v)`.
+2. If `pu == pv`, they're already connected — request accepted (`true`).
+3. Else, *check if merging* would violate any restriction:
+    - For every restriction `[x, y]`, if `find(x)` becomes equal to `find(y)` after this merge, that's **invalid**.
+    - But, we want efficiency, not to check all restrictions for every request.
+    - We can just check for each restriction: **if `[x,y]` are currently in two different sets, but after this union, do they end up in the same set?**
+    - In order to check efficiently, for each restriction `[x, y]`, if before the union:
+        - `(find(x) == pu and find(y) == pv)` or
+        - `(find(x) == pv and find(y) == pu)`
+      then merging would put them in the same group → **violation**.
+4. If no violation, perform the union.
+
+This method is efficient for up to 1000 requests and 1000 restrictions.
+
+---
+
+## 4. **Clean C++ Solution**
 
 ```cpp
-#include <iostream>
 #include <vector>
-#include <algorithm>
-#include <numeric>
 using namespace std;
 
-typedef long long ll;
-
-struct Item {
-    int idx;
-    int factor;
-    ll price;
-    int free_copies; // number of possible free copy types
+class DSU {
+public:
+    vector<int> par, rank;
+    DSU(int n) : par(n), rank(n, 1) {
+        for (int i = 0; i < n; ++i) par[i] = i;
+    }
+    int find(int x) {
+        if (par[x] != x) par[x] = find(par[x]);
+        return par[x];
+    }
+    void unite(int x, int y) {
+        x = find(x); y = find(y);
+        if (x == y) return;
+        if (rank[x] < rank[y]) par[x] = y;
+        else if (rank[x] > rank[y]) par[y] = x;
+        else { par[y] = x; rank[x]++; }
+    }
 };
 
-int main() {
-    ios::sync_with_stdio(0); cin.tie(0);
-
-    int n;
-    ll budget;
-    cin >> n >> budget;
-    vector<Item> items(n);
-    vector<int> factor_count(n + 2, 0); // factors in [1, n]
-    for (int i = 0; i < n; ++i) {
-        int f, p;
-        cin >> f >> p;
-        items[i] = {i, f, p, 0};
-        factor_count[f]++;
-    }
-
-    // For each possible factor value, store how many items with that factor
-    vector<int> divcnt(n, 0);
-    // For each item i, count how many other items' factor is multiple of factor[i]
-    // Exclude itself if same factor
-    for (int i = 0; i < n; ++i) {
-        int f = items[i].factor;
-        int cnt = 0;
-        // For each multiple of f, sum factor_count
-        for (int mult = f; mult <= n; mult += f) {
-            cnt += factor_count[mult];
+class Solution {
+public:
+    vector<bool> friendRequests(int n, vector<vector<int>>& restrictions, vector<vector<int>>& requests) {
+        DSU dsu(n);
+        vector<bool> res;
+        for (auto& req : requests) {
+            int u = req[0], v = req[1];
+            int pu = dsu.find(u), pv = dsu.find(v);
+            if (pu == pv) {
+                res.push_back(true);
+                continue;
+            }
+            bool valid = true;
+            for (auto& r : restrictions) {
+                int x = r[0], y = r[1];
+                int px = dsu.find(x), py = dsu.find(y);
+                // If after merge, x and y would be in the same group, that's BAD
+                if ((px == pu && py == pv) || (px == pv && py == pu)) {
+                    valid = false;
+                    break;
+                }
+            }
+            if (valid) {
+                dsu.unite(u, v);
+                res.push_back(true);
+            } else {
+                res.push_back(false);
+            }
         }
-        cnt -= 1; // remove i itself (since i!=j)
-        items[i].free_copies = cnt;
+        return res;
     }
-
-    // Compute "efficiency" for each item: (purchased + free)/price
-    sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
-        // Cross multiply to avoid floating point
-        ll va = a.price * (1LL + b.free_copies);
-        ll vb = b.price * (1LL + a.free_copies);
-        if (va != vb) return va < vb; // higher eff comes first
-        return a.price < b.price; // break ties with cheaper price
-    });
-
-    ll total = 0;
-    ll remain = budget;
-    for (auto& it : items) {
-        ll copies = remain / it.price;
-        if (copies == 0) continue;
-        total += copies * (1LL + it.free_copies);
-        remain -= copies * it.price;
-    }
-
-    cout << total << "\n";
-    return 0;
-}
+};
 ```
 
 ---
 
-### 5. **Example Explanation**
+## 5. **Walkthrough Example**
 
-Take **Example 1:**
+Let's use **Example 3**:
 
 ```
-items = [[1,6],[2,4],[3,5]], budget = 19
+n = 5
+restrictions = [[0,1],[1,2],[2,3]]
+requests = [[0,4],[1,2],[3,1],[3,4]]
+Output = [true, false, true, false]
 ```
 
-- Items:
-  1. factor=1, price=6
-  2. factor=2, price=4
-  3. factor=3, price=5
+Walkthrough:
 
-- Count for each item, how many other items its factor divides:
-  - item0 (factor 1): divides 2 and 3 ("1 divides 2", "1 divides 3") --> 2 free
-  - item1 (factor 2): divides none ("2" does not divide "1" nor "3") --> 0 free
-  - item2 (factor 3): divides none ("3" does not divide "1" nor "2") --> 0 free
+1. Initial DSU: all in their own group: `{0}, {1}, {2}, {3}, {4}`
+2. restrictions: must prevent any of these pairs being in the *same* group at any time: (0,1), (1,2), (2,3)
 
-So:
-- item0: 1 + 2 = 3 copies per purchase
-- item1: 1 copy per purchase
-- item2: 1 copy per purchase
+#### - Request 0: [0,4]
+- 0 and 4 are in different groups.
+- Check restrictions:
+    - [0,1]: 0 and 1 are in different groups.
+    - [1,2]: 1 and 2 are in different groups.
+    - [2,3]: 2 and 3 are in different groups.
+- No problem! Merge {0}, {4} → {0,4}, rest unchanged.
+- Output: **true**
 
-Efficiency:
-- item0: 3 copies for 6 = 0.5 per money
-- item1: 1 for 4 = 0.25 per money
-- item2: 1 for 5 = 0.2 per money
+#### - Request 1: [1,2]
+- 1 and 2 are in different groups.
+- Check restrictions:
+    - [0,1]: 0 in {0,4}, 1 in {1}, fine.
+    - [1,2]: 1 and 2 would be in the same group if merged, this is **not allowed**!
+- Output: **false**
 
-So buy as many item0 as possible:
-- 19 // 6 = 3 copies, cost=18, remaining budget=1
+#### - Request 2: [3,1]
+- 3 and 1 are in different groups.
+- Check restrictions:
+    - [0,1]: 0 in {0,4}, 1 in {1}, still fine.
+    - [1,2]: 1 in {1}, 2 in {2}, fine.
+    - [2,3]: 2 in {2}, 3 in {3}, fine.
+- No restriction is violated.
+- Merge {3}, {1} → {1,3}, others unchanged.
+- Output: **true**
 
-Each item0 bought gives 1 free of item1 and 1 free of item2, but only **once per (0,1) and (0,2)**: **per purchased copy, at MOST one free per (0,1) AND per (0,2)**.
-So 3 purchased copies:
-- Free copies of item1: min(3,1) = 1
-- Free copies of item2: min(3,1) = 1
-But actually *it is for each purchased copy you get at most one (j), so up to 3 free copies for (0,1), and up to 3 free for (0,2), but rule says only once per (i,j).*
+#### - Request 3: [3,4]
+- 3 is now in {1,3}. 4 is in {0,4}.
+- Let's check if merging would violate a restriction:
+    - [0,1]: 0 in {0,4}, 1 in {1,3}: after merge, they'd be in same group, **bad**!
+- Output: **false**
 
-Upon careful reread of rule: "For each (i,j), you can receive a free copy from purchases of item i at most once," so per (i,j), **not per every purchased copy** but at most once for each pair.
-
-So, if we buy 3 copies, for each of the 2 possible j, we get only 1 free copy (not 3):
-
-So buy 3 copies of item0: get **3 purchased**, and **2 free** (one for (0,1), one for (0,2)). Total is 5, matching the given answer.
+Thus, final answer: `[true, false, true, false]`
 
 ---
 
 ## **Summary Table**
 
-| Item | Factor | Price | Free Copy Targets |  Efficiency (total per purchase / price) |
-|------|--------|-------|-------------------|---------|
-| 0    |   1    |   6   |   2               | 3 / 6 = 0.5 |
-| 1    |   2    |   4   |   0               | 1 / 4 = 0.25 |
-| 2    |   3    |   5   |   0               | 1 / 5 = 0.2 |
-
-- Buy up to 3 copies of item0 for 18, get 3 + 2 = **5**.
-- Cannot buy anything else within remaining budget.
+| Request  | Groups after request      | Output | Reason                        |
+|----------|--------------------------|--------|-------------------------------|
+| [0,4]    | {0,4} {1} {2} {3}        | true   | No restriction violated       |
+| [1,2]    | {0,4} {1} {2} {3}        | false  | [1,2] directly restricted     |
+| [3,1]    | {0,4} {1,3} {2}          | true   | No restriction violated       |
+| [3,4]    | {0,4,1,3} {2}            | false  | [0,1] would be united         |
 
 ---
 
-## **Conclusion**
-
-- The most efficient way is to precompute for each item how many possible free "other" items it gives, then greedily buy the most efficient items with budget.
-- The provided C++ code does this efficiently.
-
----
-
-## If you want a function (not main) version:
-
-```cpp
-int maximumItems(vector<vector<int>>& items, long long budget) {
-    int n = items.size();
-    vector<int> factor_count(n + 2, 0);
-    vector<int> factors(n);
-    vector<long long> prices(n);
-    for (int i = 0; i < n; ++i) {
-        factors[i] = items[i][0];
-        prices[i] = items[i][1];
-        factor_count[items[i][0]]++;
-    }
-    vector<int> free_copies(n, 0);
-    for (int i = 0; i < n; ++i) {
-        int f = factors[i];
-        int cnt = 0;
-        for (int mult = f; mult <= n; mult += f) {
-            cnt += factor_count[mult];
-        }
-        cnt -= 1;
-        free_copies[i] = cnt;
-    }
-    vector<int> idx(n);
-    iota(idx.begin(), idx.end(), 0);
-    sort(idx.begin(), idx.end(), [&](int a, int b) {
-        long long va = prices[a] * (1LL + free_copies[b]);
-        long long vb = prices[b] * (1LL + free_copies[a]);
-        if (va != vb) return va < vb;
-        return prices[a] < prices[b];
-    });
-    long long total = 0, remain = budget;
-    for (int i : idx) {
-        long long copies = remain / prices[i];
-        if (copies == 0) continue;
-        total += copies * (1LL + free_copies[i]);
-        remain -= copies * prices[i];
-    }
-    return total;
-}
-```
-
----
-
-Let me know if you have further questions!
+If you have any follow-ups or need code in another language, let me know!
