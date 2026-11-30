@@ -1,171 +1,109 @@
-Let's break down the problem as requested:
+Let's go step by step as requested:
 
 ---
 
-## 1. **Summary**
+## 1. **Short Summary**
 
-Given a social network of `n` people, some direct/indirect pairs of people are restricted from being in the same friend-group. We are to repeatedly process friend requests, accepting a request if merging the groups of two people **does not indirectly make any restricted pair members of the same group**. After each request, output whether it was successful.
+You have to implement a `Cashier` class for a supermarket. For every **n<sup>th</sup> customer**, the bill gets a percentage discount (`discount`). The cashier must efficiently compute bills for each customer where item IDs and quantities are given, with or without the discount, depending on if they are the n-th customer.
 
 ---
 
 ## 2. **Constraints & Edge Cases**
 
-- Up to `n=1000` people, up to `1000` restrictions and up to `1000` requests.
-- Initial state: everyone is in their own group.
-- Restrictions can be between any two people. After some merges, we need to ensure no set contains a restricted pair.
-- If two people are **already in the same group**, the friendship request is always successful (per problem note).
-- Need to handle edge cases where:
-    - Direct request is between restricted pair.
-    - Previously merged friend groups make a restriction relevant *later*.
-    - No restrictions at all (can accept all requests).
+- `1 <= n <= 10,000` — Discount period can be very large.
+- `0 <= discount <= 100` — Discount can be 0% (no sale) or even 100% (free).
+- Items (`products`) and their prices are up to 200, and product IDs are unique and between 1 and 200.
+- Up to 1000 calls to `getBill`.
+- Each customer's cart refers only to existing product IDs.
+- Answers must be within 1e-5 precision.
+- You should efficiently look up prices by product ID, so a map/array from ID to price is needed.
+- Edge: Discount 0% (never apply), discount 100% (bill is zero).
+- Edge: All quantities/IDs valid. No need to handle missing IDs.
 
 ---
 
 ## 3. **Optimal Algorithm**
 
-### Union Find (Disjoint Set Union / DSU):
+- **Initialization:** Map product ID to price using a fixed-size array (since IDs are 1..200 and unique), for O(1) lookup.
+- **Discount Counter:** Track customer count, increment per call; apply discount when `(count % n) == 0`.
+- **Bill Calculation:** For each item in the bill, multiply amount by price from lookup table, sum up.
+- **Discount Application:** If this is the nth customer, apply the discount.
 
-We'll model friend-groups as connected components using a DSU.
-
-#### For each request:
-1. **Find parents** (leaders) of the two people: `pu = find(u)`, `pv = find(v)`.
-2. If `pu == pv`, they're already connected — request accepted (`true`).
-3. Else, *check if merging* would violate any restriction:
-    - For every restriction `[x, y]`, if `find(x)` becomes equal to `find(y)` after this merge, that's **invalid**.
-    - But, we want efficiency, not to check all restrictions for every request.
-    - We can just check for each restriction: **if `[x,y]` are currently in two different sets, but after this union, do they end up in the same set?**
-    - In order to check efficiently, for each restriction `[x, y]`, if before the union:
-        - `(find(x) == pu and find(y) == pv)` or
-        - `(find(x) == pv and find(y) == pu)`
-      then merging would put them in the same group → **violation**.
-4. If no violation, perform the union.
-
-This method is efficient for up to 1000 requests and 1000 restrictions.
+All operations are efficient, each getBill is O(k) for k products in the customer's cart (max 200).
 
 ---
 
 ## 4. **Clean C++ Solution**
 
 ```cpp
-#include <vector>
-using namespace std;
+class Cashier {
+private:
+    int n, discount, customerCount;
+    double rate;
+    int id2price[201]; // IDs are 1..200
 
-class DSU {
 public:
-    vector<int> par, rank;
-    DSU(int n) : par(n), rank(n, 1) {
-        for (int i = 0; i < n; ++i) par[i] = i;
-    }
-    int find(int x) {
-        if (par[x] != x) par[x] = find(par[x]);
-        return par[x];
-    }
-    void unite(int x, int y) {
-        x = find(x); y = find(y);
-        if (x == y) return;
-        if (rank[x] < rank[y]) par[x] = y;
-        else if (rank[x] > rank[y]) par[y] = x;
-        else { par[y] = x; rank[x]++; }
-    }
-};
-
-class Solution {
-public:
-    vector<bool> friendRequests(int n, vector<vector<int>>& restrictions, vector<vector<int>>& requests) {
-        DSU dsu(n);
-        vector<bool> res;
-        for (auto& req : requests) {
-            int u = req[0], v = req[1];
-            int pu = dsu.find(u), pv = dsu.find(v);
-            if (pu == pv) {
-                res.push_back(true);
-                continue;
-            }
-            bool valid = true;
-            for (auto& r : restrictions) {
-                int x = r[0], y = r[1];
-                int px = dsu.find(x), py = dsu.find(y);
-                // If after merge, x and y would be in the same group, that's BAD
-                if ((px == pu && py == pv) || (px == pv && py == pu)) {
-                    valid = false;
-                    break;
-                }
-            }
-            if (valid) {
-                dsu.unite(u, v);
-                res.push_back(true);
-            } else {
-                res.push_back(false);
-            }
+    Cashier(int n, int discount, vector<int>& products, vector<int>& prices)
+        : n(n),
+          discount(discount),
+          customerCount(0) 
+    {
+        rate = (100.0 - discount) / 100.0;
+        // Build direct-access price table
+        std::fill(begin(id2price), end(id2price), 0);
+        for (size_t i = 0; i < products.size(); ++i) {
+            id2price[products[i]] = prices[i];
         }
-        return res;
+    }
+
+    double getBill(vector<int> product, vector<int> amount) {
+        ++customerCount;
+        double total = 0.0;
+        for (size_t i = 0; i < product.size(); ++i) {
+            // Product IDs guaranteed to exist
+            total += id2price[product[i]] * amount[i];
+        }
+        // Apply discount on nth, 2n-th, etc.
+        if (customerCount % n == 0) {
+            total *= rate;
+        }
+        return total;
     }
 };
 ```
 
 ---
 
-## 5. **Walkthrough Example**
+## 5. **Example Explanation**
 
-Let's use **Example 3**:
+Given:
 
+```cpp
+Cashier cashier(3, 50,
+    {1,2,3,4,5,6,7},
+    {100,200,300,400,300,200,100}
+);
 ```
-n = 5
-restrictions = [[0,1],[1,2],[2,3]]
-requests = [[0,4],[1,2],[3,1],[3,4]]
-Output = [true, false, true, false]
-```
 
-Walkthrough:
+### 1st customer:
 
-1. Initial DSU: all in their own group: `{0}, {1}, {2}, {3}, {4}`
-2. restrictions: must prevent any of these pairs being in the *same* group at any time: (0,1), (1,2), (2,3)
+- Cart: Product IDs [1,2], amount [1,2]
+- Bill: (1 * 100) + (2 * 200) = 100 + 400 = **500**
+- 1st customer, **no discount**. Returns 500.0
 
-#### - Request 0: [0,4]
-- 0 and 4 are in different groups.
-- Check restrictions:
-    - [0,1]: 0 and 1 are in different groups.
-    - [1,2]: 1 and 2 are in different groups.
-    - [2,3]: 2 and 3 are in different groups.
-- No problem! Merge {0}, {4} → {0,4}, rest unchanged.
-- Output: **true**
+### 2nd customer:
 
-#### - Request 1: [1,2]
-- 1 and 2 are in different groups.
-- Check restrictions:
-    - [0,1]: 0 in {0,4}, 1 in {1}, fine.
-    - [1,2]: 1 and 2 would be in the same group if merged, this is **not allowed**!
-- Output: **false**
+- Cart: [3,7], amount [10,10]
+- Bill: (10 * 300) + (10 * 100) = 3000 + 1000 = **4000**
+- 2nd customer, **no discount**. Returns 4000.0
 
-#### - Request 2: [3,1]
-- 3 and 1 are in different groups.
-- Check restrictions:
-    - [0,1]: 0 in {0,4}, 1 in {1}, still fine.
-    - [1,2]: 1 in {1}, 2 in {2}, fine.
-    - [2,3]: 2 in {2}, 3 in {3}, fine.
-- No restriction is violated.
-- Merge {3}, {1} → {1,3}, others unchanged.
-- Output: **true**
+### 3rd customer:
 
-#### - Request 3: [3,4]
-- 3 is now in {1,3}. 4 is in {0,4}.
-- Let's check if merging would violate a restriction:
-    - [0,1]: 0 in {0,4}, 1 in {1,3}: after merge, they'd be in same group, **bad**!
-- Output: **false**
-
-Thus, final answer: `[true, false, true, false]`
+- Cart: [1,2,3,4,5,6,7], amount all 1
+- Bill: sum of all prices = 100+200+300+400+300+200+100 = **1600**
+- 3rd customer, **discount applies**, 50% off:
+  - Final: 1600 * (100-50)/100 = 1600 * 0.5 = **800.0**
 
 ---
 
-## **Summary Table**
-
-| Request  | Groups after request      | Output | Reason                        |
-|----------|--------------------------|--------|-------------------------------|
-| [0,4]    | {0,4} {1} {2} {3}        | true   | No restriction violated       |
-| [1,2]    | {0,4} {1} {2} {3}        | false  | [1,2] directly restricted     |
-| [3,1]    | {0,4} {1,3} {2}          | true   | No restriction violated       |
-| [3,4]    | {0,4,1,3} {2}            | false  | [0,1] would be united         |
-
----
-
-If you have any follow-ups or need code in another language, let me know!
+If you want to check for higher n, 0% discount, or 100% discount, edge cases will also work with above code. Direct ID-to-price table makes `getBill` very fast.
