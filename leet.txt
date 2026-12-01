@@ -1,109 +1,125 @@
-Let's go step by step as requested:
+Let's break down the **Ugly Number III** problem as requested:
 
 ---
 
 ## 1. **Short Summary**
 
-You have to implement a `Cashier` class for a supermarket. For every **n<sup>th</sup> customer**, the bill gets a percentage discount (`discount`). The cashier must efficiently compute bills for each customer where item IDs and quantities are given, with or without the discount, depending on if they are the n-th customer.
+Given numbers `a`, `b`, and `c`, an **ugly number** is any positive integer divisible by at least one of them. You must find the `n`-th smallest ugly number.
 
 ---
 
 ## 2. **Constraints & Edge Cases**
 
-- `1 <= n <= 10,000` — Discount period can be very large.
-- `0 <= discount <= 100` — Discount can be 0% (no sale) or even 100% (free).
-- Items (`products`) and their prices are up to 200, and product IDs are unique and between 1 and 200.
-- Up to 1000 calls to `getBill`.
-- Each customer's cart refers only to existing product IDs.
-- Answers must be within 1e-5 precision.
-- You should efficiently look up prices by product ID, so a map/array from ID to price is needed.
-- Edge: Discount 0% (never apply), discount 100% (bill is zero).
-- Edge: All quantities/IDs valid. No need to handle missing IDs.
+- **Constraints**:
+  - `1 <= n, a, b, c <= 10^9`
+  - `1 <= a * b * c <= 10^18`
+  - Result is always in `[1, 2*10^9]`
+- **Edge Cases**:
+  - `a`, `b`, or `c` can be equal.
+  - Very large values, so naive solution will TLE.
+  - Need careful handling of integer overflows (especially in LCM).
+  - The first ugly number could be smaller than `a` if `a`, `b`, `c` are not co-prime.
 
 ---
 
 ## 3. **Optimal Algorithm**
 
-- **Initialization:** Map product ID to price using a fixed-size array (since IDs are 1..200 and unique), for O(1) lookup.
-- **Discount Counter:** Track customer count, increment per call; apply discount when `(count % n) == 0`.
-- **Bill Calculation:** For each item in the bill, multiply amount by price from lookup table, sum up.
-- **Discount Application:** If this is the nth customer, apply the discount.
+This problem is essentially: "Find the `n`-th number that is a multiple of `a`, `b`, or `c`."  
+It is a variant of the "K-th smallest number in a virtual, sorted union of (infinite) arithmetic progressions."
 
-All operations are efficient, each getBill is O(k) for k products in the customer's cart (max 200).
+**Key Steps**:
+
+1. **Count Function**:  
+   For any `x`, `count(x)` = number of positive integers ≤ `x` that are divisible by `a`, `b`, or `c`.
+   By inclusion-exclusion principle:
+   ```
+   count(x) = x/a + x/b + x/c
+              - x/lcm(a, b) - x/lcm(a, c) - x/lcm(b, c)
+              + x/lcm(a, b, c)
+   ```
+
+2. **Binary Search**:  
+   Use binary search on answer range `[1, 2e9]`.
+   For `mid`, check if `count(mid) >= n`. If yes, try smaller numbers. Otherwise, go bigger.
+   At the end, the lowest `mid` with `count(mid) >= n` is the answer.
+
+3. **LCM Calculation**:  
+   Use 64-bit (`long long` or `int64_t`) to avoid overflow.  
+   LCM: `lcm(x, y) = x / gcd(x, y) * y`
 
 ---
 
-## 4. **Clean C++ Solution**
+## 4. **C++ Solution**
 
 ```cpp
-class Cashier {
-private:
-    int n, discount, customerCount;
-    double rate;
-    int id2price[201]; // IDs are 1..200
+#include <iostream>
+#include <algorithm>
+#include <numeric>
+using namespace std;
 
-public:
-    Cashier(int n, int discount, vector<int>& products, vector<int>& prices)
-        : n(n),
-          discount(discount),
-          customerCount(0) 
-    {
-        rate = (100.0 - discount) / 100.0;
-        // Build direct-access price table
-        std::fill(begin(id2price), end(id2price), 0);
-        for (size_t i = 0; i < products.size(); ++i) {
-            id2price[products[i]] = prices[i];
+typedef long long ll;
+
+// Helper to compute LCM
+ll lcm(ll x, ll y) {
+    return x / gcd(x, y) * y;
+}
+
+// Count how many numbers <= m are divisible by a, b, or c
+ll countUgly(ll m, ll a, ll b, ll c) {
+    ll ab = lcm(a, b);
+    ll ac = lcm(a, c);
+    ll bc = lcm(b, c);
+    ll abc = lcm(ab, c);
+
+    return m/a + m/b + m/c
+         - m/ab - m/ac - m/bc
+         + m/abc;
+}
+
+int nthUglyNumber(int n, int a, int b, int c) {
+    ll low = 1, high = 2e9, ans = -1;
+    while (low < high) {
+        ll mid = low + (high - low) / 2;
+        if (countUgly(mid, a, b, c) < n) {
+            low = mid + 1;
+        } else {
+            high = mid;
         }
     }
+    return (int)low;
+}
 
-    double getBill(vector<int> product, vector<int> amount) {
-        ++customerCount;
-        double total = 0.0;
-        for (size_t i = 0; i < product.size(); ++i) {
-            // Product IDs guaranteed to exist
-            total += id2price[product[i]] * amount[i];
-        }
-        // Apply discount on nth, 2n-th, etc.
-        if (customerCount % n == 0) {
-            total *= rate;
-        }
-        return total;
-    }
-};
+// Driver for demonstration (can be removed)
+int main() {
+    int n = 3, a = 2, b = 3, c = 5;
+    cout << nthUglyNumber(n, a, b, c) << endl; // Output: 4
+    return 0;
+}
 ```
 
 ---
 
-## 5. **Example Explanation**
+## 5. **Example Walkthrough**
 
-Given:
+**Input:** `n=3, a=2, b=3, c=5`
 
-```cpp
-Cashier cashier(3, 50,
-    {1,2,3,4,5,6,7},
-    {100,200,300,400,300,200,100}
-);
-```
+- Ugly numbers: numbers divisible by 2, 3, or 5
+  - 2 (by 2)
+  - 3 (by 3)
+  - 4 (by 2)
+  - 5 (by 5)
+  - 6 (by 2 and 3)
+  - ...
+- 3rd ugly number is **4**.
 
-### 1st customer:
+**How does the code work?**
 
-- Cart: Product IDs [1,2], amount [1,2]
-- Bill: (1 * 100) + (2 * 200) = 100 + 400 = **500**
-- 1st customer, **no discount**. Returns 500.0
-
-### 2nd customer:
-
-- Cart: [3,7], amount [10,10]
-- Bill: (10 * 300) + (10 * 100) = 3000 + 1000 = **4000**
-- 2nd customer, **no discount**. Returns 4000.0
-
-### 3rd customer:
-
-- Cart: [1,2,3,4,5,6,7], amount all 1
-- Bill: sum of all prices = 100+200+300+400+300+200+100 = **1600**
-- 3rd customer, **discount applies**, 50% off:
-  - Final: 1600 * (100-50)/100 = 1600 * 0.5 = **800.0**
+- The binary search runs on numbers between 1 and 2e9.
+- For each `mid`, it counts how many numbers ≤ `mid` can be formed by `a` `b` or `c` using inclusion-exclusion count.
+- It narrows down to find the smallest number where the count reaches at least `n`. That number is the answer.
 
 ---
 
-If you want to check for higher n, 0% discount, or 100% discount, edge cases will also work with above code. Direct ID-to-price table makes `getBill` very fast.
+**In summary:**  
+- This is a classic inclusion-exclusion + binary search problem.
+- It runs efficiently (`O(log(MAX) * constant)`), safe for all constraints.
