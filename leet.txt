@@ -1,125 +1,211 @@
-Let's break down the **Ugly Number III** problem as requested:
+Let's break down the problem step by step:
 
 ---
 
 ## 1. **Short Summary**
 
-Given numbers `a`, `b`, and `c`, an **ugly number** is any positive integer divisible by at least one of them. You must find the `n`-th smallest ugly number.
+Given `n` items, each optionally belonging to one of `m` groups, and dependencies between items (some must appear before others), **sort the items** so:
+- All items from the same group are together,
+- All dependencies are respected.
+
+If not possible, return an empty list. Items/groups with no dependencies can appear in any order.
 
 ---
 
 ## 2. **Constraints & Edge Cases**
 
-- **Constraints**:
-  - `1 <= n, a, b, c <= 10^9`
-  - `1 <= a * b * c <= 10^18`
-  - Result is always in `[1, 2*10^9]`
-- **Edge Cases**:
-  - `a`, `b`, or `c` can be equal.
-  - Very large values, so naive solution will TLE.
-  - Need careful handling of integer overflows (especially in LCM).
-  - The first ugly number could be smaller than `a` if `a`, `b`, `c` are not co-prime.
+- `1 <= m <= n <= 3 * 10^4` (large input; must be efficient, O(n + total dependencies))
+- `group[i] == -1` → item `i` has no group (but must still be placed somewhere)
+- Items from the same group must be contiguous
+- Multiple items may have no group (treat as each their own group for this problem)
+- There can be cycles in dependencies (impossible case)
+- Some groups may have no items
+- `beforeItems[i]` cannot include `i` or duplicates
+- Multiple valid outputs possible
 
 ---
 
 ## 3. **Optimal Algorithm**
 
-This problem is essentially: "Find the `n`-th number that is a multiple of `a`, `b`, or `c`."  
-It is a variant of the "K-th smallest number in a virtual, sorted union of (infinite) arithmetic progressions."
+**Step 1: Normalize Groups**
 
-**Key Steps**:
+- Every item with `group[i] == -1` gets its unique group number (incremented from `m`).  
+  Now, each item "belongs" to some group, and all group numbers are distinct.
 
-1. **Count Function**:  
-   For any `x`, `count(x)` = number of positive integers ≤ `x` that are divisible by `a`, `b`, or `c`.
-   By inclusion-exclusion principle:
-   ```
-   count(x) = x/a + x/b + x/c
-              - x/lcm(a, b) - x/lcm(a, c) - x/lcm(b, c)
-              + x/lcm(a, b, c)
-   ```
+**Step 2: Construct Dependency Graphs**
 
-2. **Binary Search**:  
-   Use binary search on answer range `[1, 2e9]`.
-   For `mid`, check if `count(mid) >= n`. If yes, try smaller numbers. Otherwise, go bigger.
-   At the end, the lowest `mid` with `count(mid) >= n` is the answer.
+- **Items dependency graph**: track all dependencies directly between items (from `beforeItems`).
+- **Groups dependency graph**: if a dependency crosses group boundaries (item `u` in group A must be before item `v` in group B), add an edge from group A to group B.
 
-3. **LCM Calculation**:  
-   Use 64-bit (`long long` or `int64_t`) to avoid overflow.  
-   LCM: `lcm(x, y) = x / gcd(x, y) * y`
+**Step 3: Topological Sort**
+
+- **Topologically sort groups** (by group dependencies)
+    - If not possible (cycle), return `[]`.
+- For each group, **topologically sort the items in that group** (only counting item dependencies inside the group)
+    - If not possible (cycle), return `[]`.
+
+**Step 4: Merge Results**
+
+- For each group in topologically sorted order, output the sorted items inside that group, merged into the result.
+
+**Time Complexity:**  
+- O(n + total dependencies)
 
 ---
 
 ## 4. **C++ Solution**
 
+Here's a clean and optimal C++ implementation:
+
 ```cpp
-#include <iostream>
-#include <algorithm>
-#include <numeric>
+#include <vector>
+#include <queue>
+#include <unordered_map>
+
 using namespace std;
 
-typedef long long ll;
-
-// Helper to compute LCM
-ll lcm(ll x, ll y) {
-    return x / gcd(x, y) * y;
-}
-
-// Count how many numbers <= m are divisible by a, b, or c
-ll countUgly(ll m, ll a, ll b, ll c) {
-    ll ab = lcm(a, b);
-    ll ac = lcm(a, c);
-    ll bc = lcm(b, c);
-    ll abc = lcm(ab, c);
-
-    return m/a + m/b + m/c
-         - m/ab - m/ac - m/bc
-         + m/abc;
-}
-
-int nthUglyNumber(int n, int a, int b, int c) {
-    ll low = 1, high = 2e9, ans = -1;
-    while (low < high) {
-        ll mid = low + (high - low) / 2;
-        if (countUgly(mid, a, b, c) < n) {
-            low = mid + 1;
-        } else {
-            high = mid;
+class Solution {
+public:
+    vector<int> sortItems(int n, int m, vector<int>& group, vector<vector<int>>& beforeItems) {
+        // Step 1: Assign unique group ids to ungrouped items
+        int groupId = m;
+        for (int i = 0; i < n; ++i) {
+            if (group[i] == -1) group[i] = groupId++;
         }
+        int G = groupId; // total groups
+        
+        // Step 2: Build graphs
+        // group_graph[g]: the list of next groups
+        vector<vector<int>> group_graph(G);
+        vector<int> group_in_degree(G, 0);
+        // item_graph[i]: the list of next items
+        vector<vector<int>> item_graph(n);
+        vector<int> item_in_degree(n, 0);
+        
+        for (int v = 0; v < n; ++v) {
+            for (int u : beforeItems[v]) {
+                item_graph[u].push_back(v);
+                item_in_degree[v]++;
+                if (group[u] != group[v]) {
+                    group_graph[group[u]].push_back(group[v]);
+                    group_in_degree[group[v]]++;
+                }
+            }
+        }
+        
+        // Step 3: Collect items in each group
+        vector<vector<int>> items_in_group(G);
+        for (int i = 0; i < n; ++i) {
+            items_in_group[group[i]].push_back(i);
+        }
+        
+        // Step 4: Topo sort groups
+        vector<int> group_order = topoSort(G, group_graph, group_in_degree);
+        if (group_order.empty()) return {};
+        
+        // Step 5: Topo sort items within each group
+        vector<int> ans;
+        for (int g : group_order) {
+            if (items_in_group[g].empty()) continue;
+            vector<int> subgraph_nodes = items_in_group[g];
+            // Build subgraph for items in group g
+            unordered_map<int, vector<int>> g_adj;
+            unordered_map<int, int> g_indeg;
+            for (int u : subgraph_nodes) {
+                g_indeg[u] = item_in_degree[u];
+            }
+            for (int u : subgraph_nodes) {
+                for (int v : item_graph[u]) {
+                    // only consider edges within this group
+                    if (group[v] == g) {
+                        g_adj[u].push_back(v);
+                    }
+                }
+            }
+            vector<int> order = topoSort(subgraph_nodes, g_adj, g_indeg);
+            if (order.empty()) return {};
+            ans.insert(ans.end(), order.begin(), order.end());
+        }
+        return ans;
     }
-    return (int)low;
-}
+    
+    // Topological sort for a standard vector-graph and indegree:
+    vector<int> topoSort(int N, const vector<vector<int>>& graph, vector<int> in_degree) {
+        queue<int> q;
+        for (int i = 0; i < N; ++i) {
+            if (in_degree[i] == 0) q.push(i);
+        }
+        vector<int> res;
+        while (!q.empty()) {
+            int u = q.front(); q.pop();
+            res.push_back(u);
+            for (int v : graph[u]) {
+                if (--in_degree[v] == 0) q.push(v);
+            }
+        }
+        if (res.size() < N) return {};
+        return res;
+    }
 
-// Driver for demonstration (can be removed)
-int main() {
-    int n = 3, a = 2, b = 3, c = 5;
-    cout << nthUglyNumber(n, a, b, c) << endl; // Output: 4
-    return 0;
-}
+    // Overloaded for unordered_map, subgraph case
+    vector<int> topoSort(const vector<int>& nodes, unordered_map<int, vector<int>>& adj, unordered_map<int, int>& indeg) {
+        queue<int> q;
+        for (int u : nodes) {
+            if (indeg[u] == 0) q.push(u);
+        }
+        vector<int> res;
+        while (!q.empty()) {
+            int u = q.front(); q.pop();
+            res.push_back(u);
+            for (int v : adj[u]) {
+                if (--indeg[v] == 0) q.push(v);
+            }
+        }
+        if (res.size() < nodes.size()) return {};
+        return res;
+    }
+};
 ```
 
 ---
 
 ## 5. **Example Walkthrough**
 
-**Input:** `n=3, a=2, b=3, c=5`
+Take **Example 1:**
+```plaintext
+n = 8, m = 2
+group      = [-1, -1, 1, 0, 0, 1, 0, -1]
+beforeItems= [ [], [6], [5], [6], [3,6], [], [], [] ]
+```
 
-- Ugly numbers: numbers divisible by 2, 3, or 5
-  - 2 (by 2)
-  - 3 (by 3)
-  - 4 (by 2)
-  - 5 (by 5)
-  - 6 (by 2 and 3)
-  - ...
-- 3rd ugly number is **4**.
+**Step 1: Assign unique groups to ungrouped items**
+- Items 0, 1, 7 are ungrouped: assign groups 2, 3, 4 respectively (group array becomes [2, 3, 1, 0, 0, 1, 0, 4])
 
-**How does the code work?**
+**Step 2: Build dependency graphs**
+- Dependencies between items are extracted. Cross-group dependencies marked between groups.
 
-- The binary search runs on numbers between 1 and 2e9.
-- For each `mid`, it counts how many numbers ≤ `mid` can be formed by `a` `b` or `c` using inclusion-exclusion count.
-- It narrows down to find the smallest number where the count reaches at least `n`. That number is the answer.
+**Step 3: Topo sort groups**
+- Works out as: [0 (group 0 for items 3,4,6), 3 (item 1), 2 (item 0), 1 (group 1 for items 2,5), 4 (item 7)]
+
+Suppose items sort as:
+- Group 0: item 6 must be before 3, 6 before 4, 3 before 4 ⇒ [6,3,4]
+- Group 1: item 5 before 2 ⇒ [5,2]
+- Groups 2, 3, 4: just item 0, item 1, item 7
+
+Final output: [6, 3, 4, 1, 5, 2, 0, 7]
 
 ---
 
-**In summary:**  
-- This is a classic inclusion-exclusion + binary search problem.
-- It runs efficiently (`O(log(MAX) * constant)`), safe for all constraints.
+## **Summary Table:**
+
+| Step              | Details                          |
+|-------------------|----------------------------------|
+| Ungrouped items   | Each gets unique group           |
+| Build Graphs      | For dependencies and groups      |
+| Topo Sort         | Groups → Items in each group     |
+| Output            | Items grouped, all constraints   |
+| Impossible?       | If topo sort fails (cycle)       |
+
+---
+
+**This approach is efficient and always puts groupings and dependency order first.**
