@@ -1,84 +1,113 @@
-Let's break down the solution as you requested:
+Let's break down the solution step by step:
 
 ---
 
-## 1. **Short Summary**
+## 1. **Summary**
 
-Given a string `s`, **find the smallest index** `i` such that the **character at position** `i` (**from the start**) **equals the character at position** `n-i-1` (**from the end**). Return `-1` if no such index exists.
+Given a string `s`, repeatedly remove the **leftmost** pair of **adjacent** characters that are alphabetically consecutive (including circular adjacency between `'a'` and `'z'`) until no such adjacent pair remains. Return the final string.
 
 ---
 
 ## 2. **Constraints & Edge Cases**
 
-### Constraints
-- `1 <= n == s.length <= 100`
-- Only lowercase English letters.
+- **Constraints:**  
+  - `1 <= s.length <= 1e5`
+  - Only lowercase English letters.
 
-### Edge Cases
-- Minimum length (n=1): `s[0]==s[0]`, so we check if `s[0]==s[0]` (always true)
-    - The problem says "smallest index *i*" – so for n=1, i=0.
-- Palindrome: May match at several positions, but we need the **smallest index**.
-- The string itself is not necessarily a palindrome, just finding *some character* matching from symmetric ends.
-- When `i` and `n-i-1` are the same, like the center character in an odd-length string.
-- If no such pair exists, **return -1**.
+- **Edge Cases:**
+  - The entire string can become empty after operations.
+  - Circular adjacency (`'a'` and `'z'`) must be considered.
+  - Multiple adjacent pairs can appear/disappear after each removal.
+  - No consecutive pairs to remove: string remains unchanged.
 
 ---
 
 ## 3. **Optimal Algorithm**
 
-### Brute Force (Optimal for constraints)
-- For `i` from `0` to `n-1`:
-    - Compare `s[i]` and `s[n-i-1]`.
-    - If equal, return `i`.
-- If no index found, return `-1`.
-- **Time complexity:** O(n), which is optimal for n ≤ 100.
+### **Key insight**
+- Removing a pair can cause new adjacents to meet; so the problem is similar to stack-based removal (like "remove all adjacent duplicates" problems).
+
+### **Algorithm Steps**
+1. Use a stack to store characters that have not been removed.
+2. For each character `c` in the string:
+   - If the stack is **not empty**, and the top `t` of the stack is consecutive to `c` (including circular), ***pop*** the stack (**remove both t and c**).
+   - Else, **push c** onto the stack.
+3. At the end, the stack contains the resulting string.
+
+#### **How to check consecutive (with circular adjacency)?**
+Let `a` and `b` be two chars:
+- They are adjacent if:  
+  `abs(ord(a) - ord(b)) == 1` or  
+  `{a, b} == {'a', 'z'}` (i.e., a-z or z-a pair)
+
+Alternatively,  
+`(abs(a - b) == 1) || (min(a, b) == 'a' && max(a, b) == 'z')`
+
+### **Time Complexity**
+- O(N), since each character is pushed/popped at most once.
 
 ---
 
 ## 4. **Clean C++ Solution**
 
 ```cpp
+#include <iostream>
+#include <string>
+#include <stack>
+using namespace std;
+
 class Solution {
 public:
-    int firstMatchingCharacter(string s) {
-        int n = s.length();
-        for (int i = 0; i < n; ++i) {
-            if (s[i] == s[n - i - 1]) return i;
+    string remove(string s) {
+        string stack;
+        for (char c : s) {
+            if (!stack.empty()) {
+                char t = stack.back();
+                // Check if t and c are consecutive, including circular
+                if (abs(t - c) == 1 || (t == 'a' && c == 'z') || (t == 'z' && c == 'a')) {
+                    stack.pop_back(); // Remove both
+                    continue;
+                }
+            }
+            stack.push_back(c);
         }
-        return -1;
+        return stack;
     }
 };
 ```
 
 ---
 
-## 5. **Example Explained**
+## 5. **Explained Example**
 
-**Example Input:**  
-`s = "abcacbd"`
+### Example: `s = "zadb"`
 
-- n = 7
-- Indices checked:
-    - i=0: s[0]='a', s[6]='d' → not equal
-    - i=1: s[1]='b', s[5]='b' → **equal!**
-- So, the answer is `1`.
+Let's walk through step-by-step:
 
-**Why not i=0?**
-- At i=0, s[0]='a', s[6]='d'. Not equal.
-- At i=1, s[1]='b', s[5]='b'. This is the first index with equal characters.
+```
+Stack starts empty.
 
----
+Read 'z': Stack = [ z ]
+Read 'a': Are 'z' and 'a' consecutive? Yes (circular). Pop 'z'.
+   Stack = [ ]
+Read 'd': Stack = [ d ]
+Read 'b': Are 'd' and 'b' consecutive? No. Stack = [ d, b ]
 
-## **Summary Table**
+Final stack = "db"
+```
 
-| i   | s[i] | s[n-i-1] | Equal?   |
-|-----|------|----------|----------|
-| 0   | 'a'  | 'd'      | No       |
-| 1   | 'b'  | 'b'      | **Yes**  |
-| 2   | 'c'  | 'c'      | n/a      |
-
-**Return**: `1` (the smallest such index).
+**So, the answer is `"db"`**.
 
 ---
 
-Let me know if you need more details or test cases!
+### **Summary Table**
+
+| Input   | Iterations                                | Output    |
+|---------|-------------------------------------------|-----------|
+| "abc"   | Remove "ab" → "c"                         | "c"       |
+| "adcb"  | Remove "dc" → "ab", remove "ab" → ""      | ""        |
+| "zadb"  | Remove "za" → "db"                        | "db"      |
+
+---
+
+**This algorithm is optimal and meets all constraints!**
