@@ -1,130 +1,116 @@
-Let's break down the LeetCode daily challenge step-by-step:
+Let's break down the solution step by step as requested:
 
 ---
 
-## 1. Short Summary
+## 1. **Short Summary**
 
-Given a string representing hamsters (`'H'`) and empty spots (`'.'`), place food buckets on empty spots so that every hamster has at least one adjacent food bucket (either left or right). Find the **minimum number of buckets** required, or return **-1 if it's impossible** to feed all hamsters.
-
----
-
-## 2. Constraints & Edge Cases
-
-### Constraints
-- **Length:** Up to 100,000 characters.
-- **Characters:** Only `'H'` or `'.'`; buckets can **only** be placed on empty spots.
-
-### Key Edge Cases
-- **Hamster at start/end:** No empty spot to the left/right.
-- **Adjacent Hamsters:** `"HH"`
-    - No empty spot between them, so impossible to feed both.
-- **Hamster surrounded by hamsters:** `"HHH"`
-    - The middle hamster cannot be fed.
-- **Isolated Hamster:** At least one empty spot next to it.
-- **"..." or no hamsters:** Should return 0.
+Given an array `nums`, for each index `i`, compute the *average difference*: the absolute difference between the **average of the first `i + 1` elements** and the **average of the last `n - i - 1` elements** (with averages using integer division, rounding down). Return the smallest index that minimizes this difference.
 
 ---
 
-## 3. Optimal Algorithm
+## 2. **Constraints & Edge Cases**
 
-### **Greedy Approach**
-The main idea is to place buckets in such a way that they serve as many hamsters as possible **(coverage maximization)**. For each hamster, we try to prefer placing a bucket **to its right** because it might help feed the next hamster as well.
-
-### **Steps:**
-1. Iterate through the string.
-2. For each `'H'`, try the following in order:
-   - If the right spot (`i+1`) is empty and NOT already bucketed, and left isn’t already bucketed, **place a bucket there**.
-   - Else, if the left spot (`i-1`) is already bucketed, do nothing (already fed).
-   - Else, if the left spot is empty, **place a bucket there**.
-   - Else, **impossible** (no adjacent empty spot for bucket).
-3. Count every bucket placed at an index.
-
-### **Notes:**
-- We only mark buckets for indices with `'.'` and when needed.
-- Track bucket placements (can overwrite input or track separately).
+- **Constraints**
+    - `1 <= nums.length <= 1e5` (up to 100,000 elements)
+    - `0 <= nums[i] <= 1e5`
+- **Edge Cases**
+    - Array of size 1 (`nums = [x]`). The only index is `0`, the answer is always `0`.
+    - Very large arrays – need O(n) time; O(1) extra space or O(n) prefix sums.
+    - Large numbers—be careful with integer overflows; use `long long` in C++.
+    - When `n - i - 1 == 0` (i.e., at last index), the average of remaining elements is 0.
+    - Multiple indices with the same minimal difference: **return the smallest (leftmost) one.**
 
 ---
 
-## 4. Clean C++ Solution
+## 3. **Optimal Algorithm**
+
+- Precompute the total sum of the array.
+- Use a running prefix sum as you iterate.
+- For each index `i`:
+    - Compute prefix sum (sum of first `i + 1` elements).
+    - Compute sum of remaining elements (`total_sum - prefix_sum`).
+    - Compute average of first part: `prefix_sum / (i + 1)` (integer division).
+    - Compute average of second part:
+        - If `n - i - 1 != 0`, `remaining_sum / (n - i - 1)`.
+        - Else, `0` (as per problem statement).
+    - Compute the absolute difference.
+    - Track the minimum difference, and the index at which it occurs.
+
+**Time Complexity:** O(n)  
+**Space Complexity:** O(1) (except possibly O(n) for prefix sum, but we can do without storing it).
+
+---
+
+## 4. **Clean C++ Solution**
 
 ```cpp
-#include <string>
-using namespace std;
-
 class Solution {
 public:
-    int minimumBuckets(string hamsters) {
-        int n = hamsters.size();
-        int res = 0;
+    int minimumAverageDifference(vector<int>& nums) {
+        int n = nums.size();
+        long long total_sum = 0;
+        for (int num : nums)
+            total_sum += num;
 
-        // Annotate buckets on the string ('B' means bucket)
+        long long min_diff = LLONG_MAX;
+        int min_index = 0;
+        long long prefix_sum = 0;
+
         for (int i = 0; i < n; ++i) {
-            if (hamsters[i] == 'H') {
-                if (i > 0 && hamsters[i-1] == 'B') {
-                    // Already fed by bucket on left
-                    continue;
-                }
-                if (i + 1 < n && hamsters[i + 1] == '.') {
-                    // Place bucket to the right
-                    hamsters[i + 1] = 'B';
-                    ++res;
-                }
-                else if (i > 0 && hamsters[i - 1] == '.') {
-                    // Place bucket to the left
-                    hamsters[i - 1] = 'B';
-                    ++res;
-                }
-                else {
-                    // No adjacent empty spot for bucket
-                    return -1;
-                }
+            prefix_sum += nums[i];
+            // Average of first (i + 1) elements
+            long long left_avg = prefix_sum / (i + 1);
+
+            // Average of last (n - i - 1) elements
+            long long right_avg = 0;
+            if (n - i - 1 > 0) {
+                long long right_sum = total_sum - prefix_sum;
+                right_avg = right_sum / (n - i - 1);
+            }
+
+            long long diff = abs(left_avg - right_avg);
+            if (diff < min_diff) {
+                min_diff = diff;
+                min_index = i;
             }
         }
-        return res;
+
+        return min_index;
     }
 };
 ```
 
 ---
 
-## 5. Example Walkthrough
+## 5. **Example Explanation**
 
-**Example 2: `".H.H."`**
+Let's walk through the **first example** step by step:
 
-Let's simulate:
+### Input:
+```
+nums = [2, 5, 3, 9, 5, 3]
+```
 
-| i | char | What happens?           | Buckets | Result string   |
-|---|------|------------------------|---------|----------------|
-| 0 | .    | skip                   |         | .H.H.          |
-| 1 | H    | right (2) is '.'       | +1      | .HBH.          |
-| 2 | .    | skip (now 'B')         |         | .HBH.          |
-| 3 | H    | right (4) is '.'       | +1      | .HBHB          |
-| 4 | .    | skip (now 'B')         |         | .HBHB          |
+- **Total sum:** 2 + 5 + 3 + 9 + 5 + 3 = 27
 
-But after placing a bucket at index 2 for the first hamster, the rightmost hamster (at 3) has bucket to the left (so it is already fed, no need for second bucket):
+| i | Prefix Sum | Left Avg      | Right Elements      | Right Avg      | Diff | Min So Far |
+|---|------------|---------------|--------------------|---------------|------|------------|
+| 0 | 2          | 2 / 1 = 2     | [5,3,9,5,3]: 25    | 25/5 = 5      | 3    | 3          |
+| 1 | 7          | 7 / 2 = 3     | [3,9,5,3]: 20      | 20/4 = 5      | 2    | 2          |
+| 2 | 10         | 10 / 3 = 3    | [9,5,3]: 17        | 17/3 = 5      | 2    | 2          |
+| 3 | 19         | 19 / 4 = 4    | [5,3]: 8           | 8/2 = 4       | 0    | 0          |
+| 4 | 24         | 24 / 5 = 4    | [3]: 3             | 3/1 = 3       | 1    | 0          |
+| 5 | 27         | 27 / 6 = 4    | []                 | 0             | 4    | 0          |
 
-Since `hamsters[i-1] == 'B'` at `i=3`, we skip.
+- **Minimal average difference is 0 at index 3.**
 
-So, **only 1 bucket needed, at index 2**!
-
----
-
-### **Summary Table**
-
-| String      | Buckets put at | Output |
-|-------------|:-------------:|--------|
-| "H..H"      |   1, 3        |   2    |
-| ".H.H."     |    2          |   1    |
-| ".HHH."     |    -          |  -1    |
+**So the output is `3`.**
 
 ---
 
-## Summary
+### **Summary**
 
-- Iterate left to right, try to place buckets greedily to feed as many in one bucket as possible.
-- Track bucket placements.
-- If a hamster is unreachable by a bucket (no adjacent empty spots), return -1.
-
----
-
-**C++ solution provided above is optimal and covers all edge cases for large input.**
+- Iterate through the array, use prefix sums for efficiency, and integer division for averages.
+- Handle right part as 0 when there are no right elements.
+- Track the smallest index with the minimum difference.
+- Solution runs in O(n) and is robust for large cases.
